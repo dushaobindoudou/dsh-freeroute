@@ -4,6 +4,25 @@ All notable changes to this project are documented in this file. The format
 is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.11.3]
+
+### Fixed
+
+- **切换到 freeroute/auto 报「context compaction failed」**：dsh ≥0.2 给
+  `LlmAdapter` 基类加了 `imageRequestPricing` / `imageRequestTarget` 两个带默认
+  实现的方法，但 `LlmRuntime` 是**无条件**调用
+  `adapters.get(p)?.adapter.imageRequestPricing(p, m)` ——可选链只护 `adapter`
+  本身、不护方法，本插件用普通对象字面量实现适配器，缺这两个方法就抛
+  `... imageRequestPricing is not a function`。它挂在 token-meter 的每条消息
+  计价路径上（`measure()` 里必调），所以从别的模型切到 freeroute 时宿主重建
+  请求头顺带压缩上下文，整轮直接失败成
+  `Cannot switch to freeroute/auto: context compaction failed: ...`
+  （`MODEL_SWITCH_COMPACTION_FAILED`，且上一模型被保留）。
+  现补齐基类默认语义：不声明图片计价（返回 `undefined`，消费方回落到自己的
+  中性估算）；图片请求投影按原尺寸/原字节透传（本插件不缩放图片）。
+- smoke 新增契约断言：适配器必须实现 `LlmAdapter` 的全部方法，并经 llm 服务
+  的同形调用（同样的可选链写法）走一遍 `imageRequestPricing` / `imageRequestTarget`。
+
 ## [0.11.2]
 
 ### Fixed

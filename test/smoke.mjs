@@ -171,7 +171,12 @@ const adapters = new Map()
 // 模型页呈现已改为客户端完成（包装内置页自绘行），宿主不再调用
 // registerConfigurableProviders —— 故意不实现它，误调用会直接炸测试。
 const fakeLlm = {
-  registerAdapter: (routes, adapter) => { adapters.set(routes[0], adapter); return () => adapters.delete(routes[0]) },
+  // 与 dsh 一致：注册表存的是 { adapter, provider, retryPolicy } 记录
+  registerAdapter: (routes, adapter) => { adapters.set(routes[0], { adapter, provider: routes[0] }); return () => adapters.delete(routes[0]) },
+  // 与 dsh ≥0.2 的 LlmRuntime 同形（含同样的可选链只护 adapter 不护方法的写法）：
+  // token-meter 的 measure() 会照这条路径取图片计价。
+  imageRequestPricing: (provider, model) => adapters.get(provider)?.adapter.imageRequestPricing(provider, model),
+  imageRequestTarget: (provider, model, image) => adapters.get(provider)?.adapter.imageRequestTarget(provider, model, image),
 }
 const saveCalls = []
 let currentSel = { provider: 'deepseek', model: 'deepseek-chat' }
@@ -203,7 +208,7 @@ for (const [key, value] of [
   root.set(key, value)
 }
 await root.plugin(mod)
-const adapter = adapters.get('freeroute')
+const adapter = adapters.get('freeroute').adapter
 const remote = root.get('freeroute')
 
 // ---------------------------------------------------------------- 断言
@@ -224,6 +229,25 @@ console.log('■ 1. 挂载与注册')
 assert.deepEqual(mod.inject, ['llm', 'timer', 'settings', 'credentials', 'subprocess'], 'inject 声明（核心服务为硬依赖）')
 assert.ok(adapter != null, 'llm 适配器注册到 freeroute')
 assert.ok(remote !== undefined, 'freeroute Remote 服务已注册')
+// dsh ≥0.2 的 LlmAdapter 基类方法：LlmRuntime 是**无条件**调用它们（可选链只护
+// adapter 本身，不护方法），对象字面量适配器少一个就抛 "X is not a function"。
+// imageRequestPricing 挂在 token-meter 的 measure() 上，缺它会让「切到
+// freeroute/auto」重建请求头时直接 MODEL_SWITCH_COMPACTION_FAILED。
+for (const name of ['providerInfo', 'providerRetryPolicy', 'imageRequestPricing', 'imageRequestTarget', 'listModels', 'resolveModel', 'prepareCall', 'stream']) {
+  assert.equal(typeof adapter[name], 'function', '适配器实现 LlmAdapter 契约方法 ' + name)
+}
+assert.equal(adapter.imageRequestPricing('freeroute', 'auto'), undefined, '不声明图片计价（消费方回落到自己的中性估算）')
+assert.equal(fakeLlm.imageRequestPricing('freeroute', 'auto'), undefined, '经 llm 服务取计价不抛（切模型的压缩路径）')
+assert.deepEqual(
+  adapter.imageRequestTarget('freeroute', 'auto', { width: 800, height: 600, bytes: 1234 }),
+  { width: 800, height: 600, maxBytes: 1234 },
+  '图片请求投影按原尺寸透传',
+)
+assert.deepEqual(
+  fakeLlm.imageRequestTarget('freeroute', 'auto', { width: 800, height: 600, bytes: 1234 }),
+  { width: 800, height: 600, maxBytes: 1234 },
+  '经 llm 服务取图片投影不抛',
+)
 const exported = remoteMethods(remote).map((m) => m.exportName ?? m.method).sort()
 assert.deepEqual(exported, ['applyPatch', 'catalogSync', 'clearKey', 'getKeys', 'probe', 'removeUpstream', 'restoreUpstream', 'served', 'setDefault', 'setKey', 'state', 'test'], '12 个 Remote 方法全部带标记')
 assert.equal(remote.typertRemote.namespace, 'freeroute', 'RPC 命名空间为 freeroute')

@@ -1,4 +1,4 @@
-const VERSION = '0.11.2'
+const VERSION = '0.11.3'
 const ROUTE = 'freeroute'
 const NS = 'free-proxy'
 const UA = 'deepseek-harness/0.1.0-rc.6 (+https://github.com/deepseek-ai/deepseek-harness)'
@@ -2192,6 +2192,19 @@ function log (message) {
           maxDelayMs: 30000,
           jitterRatio: 0.2
         })
+      },
+      // dsh ≥0.2 的 LlmAdapter 基类新增了 imageRequestPricing / imageRequestTarget
+      // （都有默认实现），但 LlmRuntime 是**无条件**调用
+      // adapters.get(p)?.adapter.imageRequestPricing(p, m)——可选链只护 adapter
+      // 本身，不护方法，普通对象字面量适配器少一个方法就抛
+      // "imageRequestPricing is not a function"。它挂在 token-meter 的每条消息
+      // 计价路径上（measure 里必调），所以模型切到 freeroute 时宿主重建请求头
+      // 顺带压缩上下文就炸成 MODEL_SWITCH_COMPACTION_FAILED。这里补基类默认语义：
+      // 不声明图片计价（返回 undefined，消费方回落到自己的中性估算）、
+      // 图片投影按原尺寸透传（我们不缩放图片，出站 url 原样透传）。
+      imageRequestPricing: function () { return undefined },
+      imageRequestTarget: function (_provider, _model, image) {
+        return { width: image.width, height: image.height, maxBytes: image.bytes }
       },
       listModels: async function () {
         // 只展示「免费且可用」：auto -> 免费模型（通用名，跨上游合并去重）。
