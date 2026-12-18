@@ -25,7 +25,8 @@ try { __fs.unlinkSync(CFG) } catch { /* 不存在即跳过 */ }
 // 启动 4s 后的首轮目录同步默认拉线上主源（真实网络、30s 超时）：网络慢时它会
 // 在第 9 段手动同步之后才落地，把 mock 目录整层覆盖（rb-model 消失）。预置一个
 // 立即连接失败的本地源——失败的同步不改远端层，测试也不再依赖外网。
-__fs.writeFileSync(CFG, JSON.stringify({ catalog: { remoteUrl: 'http://127.0.0.1:9/none.json' } }))
+const OFFLINE_CATALOG_URL = 'http://127.0.0.1:9/none.json'
+__fs.writeFileSync(CFG, JSON.stringify({ catalog: { remoteUrl: OFFLINE_CATALOG_URL } }))
 process.env.FREEROUTE_CONFIG = CFG
 // 运行日志写到临时 DSH_HOME：此前 homedir 直通，测试的 mock-* 日志混进真实
 // ~/.dsh/freeroute/freeroute.log，排查线上问题时全是噪音。
@@ -570,7 +571,7 @@ section('9. 远程目录：native 与 models.dev 双格式')
   await rpc('freeroute.apply-patch', { patch: { catalog: { remoteUrl: 'http://127.0.0.1:' + portCatBad + '/bad.json' } } })
   const s3 = await rpc('freeroute.catalog.sync', {})
   check('坏 JSON 报错且不清空已有目录', s3.ok === false && /解析失败/.test(s3.error))
-  await rpc('freeroute.apply-patch', { patch: { catalog: { remoteUrl: '' } } })
+  await rpc('freeroute.apply-patch', { patch: { catalog: { remoteUrl: OFFLINE_CATALOG_URL } } })
 }
 
 section('9b. 远程目录：极简格式 providerName/getkey/tutorial/api + apikey 整环导入')
@@ -1474,7 +1475,7 @@ section('21. 视觉输入模态：只正面声明 image，未知一律不声明�
   check('目录 inputModalities 透传为 [text,image]', Array.isArray(cv.inputModalities) && cv.inputModalities.indexOf('image') >= 0, JSON.stringify(cv.inputModalities))
   check('目录简写 vision:true 等价于 [text,image]', Array.isArray(cv2.inputModalities) && cv2.inputModalities.indexOf('image') >= 0, JSON.stringify(cv2.inputModalities))
   check('目录未声明模态不猜测', cp.inputModalities === undefined, JSON.stringify(cp.inputModalities))
-  await rpc('freeroute.apply-patch', { patch: { catalog: { remoteUrl: '' } } })
+  await rpc('freeroute.apply-patch', { patch: { catalog: { remoteUrl: OFFLINE_CATALOG_URL } } })
 
   // 探测路径：上游 /models 自带 architecture.input_modalities 时采信（OpenRouter 形态）
   const portModProbe = await listen('modProbe', (req, res) => {
